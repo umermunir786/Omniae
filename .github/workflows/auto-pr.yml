@@ -1,0 +1,50 @@
+name: Auto PR
+on:
+  push:
+    branches-ignore:
+      - main
+      - development
+
+permissions:
+  contents: read
+  pull-requests: write
+  repository-projects: read
+
+jobs:
+  create-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Create Pull Request to development
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          echo "Current branch: $CURRENT_BRANCH"
+          
+          # Fetch all branches to ensure we have the latest refs
+          git fetch origin
+          
+          # Check if development branch exists on remote
+          if ! git ls-remote --exit-code --heads origin development >/dev/null 2>&1; then
+            echo "Development branch does not exist on remote. Creating it first..."
+            git checkout -b development
+            git push origin development
+            git checkout "$CURRENT_BRANCH"
+          fi
+          
+          EXISTING_PR=$(gh pr list --head "$CURRENT_BRANCH" --base development --json number --jq '.[0].number // empty' 2>/dev/null || echo "")
+          
+          if [ -z "$EXISTING_PR" ]; then
+            echo "Creating new PR..."
+            gh pr create \
+              --title "Auto PR: Merge $CURRENT_BRANCH into development" \
+              --body "This PR was automatically created from \`$CURRENT_BRANCH\`." \
+              --base development \
+              --head "$CURRENT_BRANCH"
+            echo "PR created successfully"
+          else
+            echo "PR already exists: #$EXISTING_PR"
+          fi
